@@ -100,7 +100,7 @@ runs:
   steps:
     - name: Generate the SBOM
       if: inputs.sbom == ''
-      uses: anchore/sbom-action@v0.24.3
+      uses: anchore/sbom-action@v0.24.4
       with:
         path: ${{ inputs.scan-image == '' && inputs.scan-path || '' }}
         image: ${{ inputs.scan-image }}
