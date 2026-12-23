@@ -43,6 +43,14 @@ inputs:
     description: Fail the job on the project's evaluation - critical, high, medium or low (open findings at or above that severity), exploited (a known-exploited finding) or license (a component whose license the organization's policy forbids), or several separated by commas, such as `high,license`. Implies `wait`.
     required: false
     default: ""
+  minimum-quality:
+    description: Fail the job when the quality score of the SBOM is lower, a whole number from 0 to 100, or when the SBOM lists no component. Empty checks nothing. Needs nanobom 0.2.0 or later.
+    required: false
+    default: ""
+  quality-profile:
+    description: Profile `minimum-quality` applies to, minimum_elements (2026 Minimum Elements for an SBOM) or tr_03183 (BSI TR-03183-2). Empty applies minimum_elements.
+    required: false
+    default: ""
   wait:
     description: Wait for the project's evaluation and report its findings (true or false).
     required: false
@@ -122,6 +130,8 @@ runs:
         NANOBOM_VERSION: ${{ inputs.version }}
         NANOBOM_LATEST: ${{ inputs.latest }}
         NANOBOM_FAIL_ON: ${{ inputs.fail-on }}
+        NANOBOM_MINIMUM_QUALITY: ${{ inputs.minimum-quality }}
+        NANOBOM_QUALITY_PROFILE: ${{ inputs.quality-profile }}
         NANOBOM_WAIT: ${{ inputs.wait }}
         NANOBOM_SOURCE_COMMIT: ${{ inputs.source-commit }}
         NANOBOM_IMAGE_TAG: ${{ inputs.image-tag }}
