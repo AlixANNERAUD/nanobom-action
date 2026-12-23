@@ -179,6 +179,8 @@ fi
 
 case "$status" in
   409)
+    # The reason comes first: GitHub shows only the first annotations of a step.
+    echo "::error title=nanobom::$error"
     # At most 10 annotations for the findings that crossed a threshold, and 10 for the forbidden
     # licenses. `fail_on` is a comma-separated list, for example `high,license`. The findings of an
     # evaluation that did not complete are those of an earlier run.
@@ -209,7 +211,7 @@ case "$status" in
         | "::error title=Missing in the SBOM: \(.id)::\(.met) of \(.total)"
       ' "$response"
     fi
-    fail "$error"
+    exit 1
     ;;
   503) fail "${error:-the evaluation did not complete}" ;;
 esac

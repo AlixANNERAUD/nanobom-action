@@ -121,6 +121,7 @@ check "summarizes the quality" contains "$summary" "SBOM quality: **90** minimum
 run poor NANOBOM_FAIL_ON=high NANOBOM_MINIMUM_QUALITY=80
 check "an SBOM below the minimum quality fails" test "$code" -ne 0
 check "it reports the scores of the server's error" contains "$log" "::error title=nanobom::the minimum_elements quality score is 50, below the minimum 80"
+check "the reason is the first annotation" test "$(grep --max-count=1 '^::error' <<< "$log")" = "::error title=nanobom::the minimum_elements quality score is 50, below the minimum 80"
 check "it annotates the missing check" contains "$log" "::error title=Missing in the SBOM: sbom_author::0 of 1"
 check "it annotates no check that is met" lacks "$log" "component_name"
 check "it annotates no check of another profile" lacks "$log" "component_hash_sha512"
@@ -135,6 +136,7 @@ check "it does not annotate the findings of an earlier run" lacks "$log" "GHSA-e
 
 run empty NANOBOM_MINIMUM_QUALITY=80
 check "an SBOM without components fails with the reason" contains "$log" "::error title=nanobom::the SBOM lists no component"
+check "it annotates the missing checks whatever the score" contains "$log" "Missing in the SBOM: sbom_author"
 
 run good-gated NANOBOM_FAIL_ON=high NANOBOM_MINIMUM_QUALITY=80
 check "a threshold crossed with enough quality annotates the finding" contains "$log" "GHSA-high in"

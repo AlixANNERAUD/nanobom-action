@@ -163,7 +163,8 @@ RESPONSES = {
         {
             **upload("empty"),
             "error": "the SBOM lists no component, so the quality gate cannot pass",
-            "quality": quality(0, 0, components=0),
+            # The score alone would pass: the server refuses the SBOM for its missing components.
+            "quality": quality(90, 90, components=0),
         },
     ),
     # Over a finding threshold and above the minimum quality.
