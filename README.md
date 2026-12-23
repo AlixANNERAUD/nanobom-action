@@ -52,6 +52,8 @@ defaults to the repository's name and is created by its first upload.
 | `version` | | Version of the project to upload to, such as `release/2.4` or `2.4`; created by its first upload; empty for the unnamed version |
 | `latest` | | `true` or `false`: whether the version becomes the project's latest; empty makes a new version the latest and leaves an existing one alone |
 | `fail-on` | | Fail when open findings are at or above `critical`, `high`, `medium` or `low`, when one is known `exploited` (CISA KEV), or when a component's license is forbidden by the organization's `license` policy; several separated by commas (`high,license`); implies `wait` |
+| `minimum-quality` | | A whole number from 0 to 100: fail when the [quality score](https://alixanneraud.github.io/nanobom/reference/sbom-quality.html) of the SBOM is lower, or when the SBOM lists no component; does not imply `wait` |
+| `quality-profile` | `minimum_elements` | Profile `minimum-quality` applies to: `minimum_elements` or `tr_03183`; refused without `minimum-quality` |
 | `wait` | `true` | Wait for the evaluation and report it |
 | `source-commit` | the workflow's commit | Commit shown in the project's upload history |
 | `image-tag` | the Git tag, if any | Image tag shown in the upload history |
@@ -70,11 +72,14 @@ defaults to the repository's name and is created by its first upload.
 | `sbom` | Path of the uploaded SBOM |
 
 The job fails when the upload is refused (token, project, size, invalid document), when
-`fail-on` is crossed (one annotation per finding and per forbidden license, up to ten each), or
+`fail-on` is crossed (one annotation per finding and per forbidden license, up to ten each), when
+the quality score is below `minimum-quality` (one annotation per missing check, up to ten), or
 when `fail-on` names a severity or `exploited` and the evaluation did not complete (OSV
 unreachable, or longer than the server's `NANOBOM_UPLOAD_WAIT_SECONDS`). `wait`, `fail-on` and
 the evaluation need nanobom with the upload gate; older versions accept the upload and report no
 evaluation. Lists and `license` need nanobom with license policies.
+`minimum-quality` needs nanobom 0.2.0 or later: with an older version, the job fails after the
+upload, because the server does not check the quality.
 
 ## Examples
 
@@ -124,6 +129,18 @@ jobs:
 
 Run it on long-lived branches only: on pull request branches, `ref_name` would create a version
 per branch.
+
+An SBOM that must keep a minimum quality. The job summary gives the score of each upload, so
+start without `minimum-quality` and choose a value that your generator can reach:
+
+```yaml
+- uses: AlixANNERAUD/nanobom-action@v1
+  with:
+    url: ${{ vars.NANOBOM_URL }}
+    token: ${{ secrets.NANOBOM_TOKEN }}
+    organization: acme
+    minimum-quality: 60
+```
 
 An SBOM from the build, with a later step using the outputs:
 

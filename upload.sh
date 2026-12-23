@@ -24,6 +24,8 @@ organization="${NANOBOM_ORGANIZATION:?the organization input is required}"
 project="${NANOBOM_PROJECT:?the project input is required}"
 sbom="${NANOBOM_SBOM:?no SBOM to upload}"
 fail_on="$(printf '%s' "${NANOBOM_FAIL_ON:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
+minimum_quality="$(printf '%s' "${NANOBOM_MINIMUM_QUALITY:-}" | tr -d '[:space:]')"
+quality_profile="$(printf '%s' "${NANOBOM_QUALITY_PROFILE:-}" | tr '[:upper:]-' '[:lower:]_' | tr -d '[:space:]')"
 wait="${NANOBOM_WAIT:-true}"
 version="${NANOBOM_VERSION:-}"
 latest="$(printf '%s' "${NANOBOM_LATEST:-}" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')"
@@ -37,6 +39,13 @@ case "$latest" in
   "" | true | false) ;;
   *) fail "latest must be true or false, not '${NANOBOM_LATEST:-}'" ;;
 esac
+case "$minimum_quality" in
+  "" | [0-9] | [1-9][0-9] | 100) ;;
+  *) fail "minimum-quality must be a whole number from 0 to 100, not '$minimum_quality'" ;;
+esac
+if [[ -n "$quality_profile" && -z "$minimum_quality" ]]; then
+  fail "quality-profile needs minimum-quality"
+fi
 output sbom "$sbom"
 
 # nanobom lower-cases slugs; the project URL is built the same way.
@@ -51,6 +60,8 @@ query="$(
     --arg version "$version" \
     --arg latest "$latest" \
     --arg fail_on "$fail_on" \
+    --arg minimum_quality "$minimum_quality" \
+    --arg quality_profile "$quality_profile" \
     --arg wait "$wait" \
     '[
       {key: "source_commit", value: $source_commit},
@@ -58,6 +69,8 @@ query="$(
       {key: "version", value: $version},
       {key: "latest", value: $latest},
       {key: "fail_on", value: $fail_on},
+      {key: "minimum_quality", value: $minimum_quality},
+      {key: "quality_profile", value: $quality_profile},
       {key: "wait", value: (if $wait == "true" and $fail_on == "" then "true" else "" end)}
     ]
     | map(select(.value != "") | "\(.key)=\(.value | @uri)")
@@ -105,6 +118,13 @@ if [[ -n "$skipped" && "$skipped" != 0 ]]; then
   echo "::warning title=nanobom::$skipped components have no package URL, so OSV cannot check them; see the generator's settings"
 fi
 
+# A server older than the quality checks ignores minimum_quality: the job must not pass as if the
+# SBOM had been checked. An error answer keeps its own reason.
+quality="$(field '.quality.scores | select(. != null) | to_entries | map("**\(.value)** \(.key)") | join(", ")')"
+if [[ -n "$minimum_quality" && -z "$quality" && "$status" != 409 && "$status" != 503 ]]; then
+  fail "this nanobom does not check the quality of SBOMs: minimum-quality needs nanobom 0.2.0 or later"
+fi
+
 evaluation_status="$(field '.evaluation.status')"
 output evaluation-status "$evaluation_status"
 for level in critical high medium low; do
@@ -120,6 +140,10 @@ if [[ "${NANOBOM_SUMMARY:-true}" == true && -n "${GITHUB_STEP_SUMMARY:-}" ]]; th
     echo
     components="$(field '.component_count')"
     echo "Uploaded $components component$([[ "$components" == 1 ]] || echo s) (HTTP $status)."
+    if [[ -n "$quality" ]]; then
+      echo
+      echo "SBOM quality: $quality."
+    fi
     if [[ -n "$evaluation_status" ]]; then
       echo
       jq --raw-output '
@@ -156,13 +180,14 @@ fi
 case "$status" in
   409)
     # At most 10 annotations for the findings that crossed a threshold, and 10 for the forbidden
-    # licenses. `fail_on` is a comma-separated list, for example `high,license`.
+    # licenses. `fail_on` is a comma-separated list, for example `high,license`. The findings of an
+    # evaluation that did not complete are those of an earlier run.
     jq --raw-output --arg fail_on "$fail_on" '
       ["critical", "high", "medium", "low"] as $levels
       | ($fail_on | split(",")) as $items
       | ([$items[] | . as $item | $levels | index($item) | select(. != null)] | max) as $threshold
       | ($items | index("exploited") != null) as $exploited
-      | ([.evaluation.findings[]?
+      | ([.evaluation | select(.status == "succeeded") | .findings[]?
           | select((.known_exploited and $exploited)
                    or ($threshold != null
                        and (.severity as $severity | ($levels | index($severity)) as $i
@@ -175,6 +200,15 @@ case "$status" in
            | "::error title=Forbidden license in \(.component)::\(.license // "unknown") (\(.licenses | join(", ")))"
          else empty end)
     ' "$response"
+    if [[ -n "$minimum_quality" && -n "$quality" ]]; then
+      jq --raw-output --arg profile "${quality_profile:-minimum_elements}" --arg minimum "$minimum_quality" '
+        .quality
+        | select(.scores[$profile] < ($minimum | tonumber) or .components == 0)
+        | [.checks[] | select((.profiles | index($profile)) and .met < .total)]
+        | .[:10][]
+        | "::error title=Missing in the SBOM: \(.id)::\(.met) of \(.total)"
+      ' "$response"
+    fi
     fail "$error"
     ;;
   503) fail "${error:-the evaluation did not complete}" ;;

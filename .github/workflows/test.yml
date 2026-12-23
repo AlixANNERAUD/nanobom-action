@@ -130,11 +130,29 @@ jobs:
           organization: ci
           project: e2e
           sbom: tests/fixtures/sbom.cdx.json
+          # nanobom must know the parameter: the action fails on an answer without a score.
+          minimum-quality: 1
+
+      - name: Upload below the minimum quality
+        id: poor
+        continue-on-error: true
+        uses: ./
+        with:
+          url: http://localhost:8080
+          token: ${{ steps.token.outputs.token }}
+          organization: ci
+          project: e2e
+          sbom: tests/fixtures/sbom.cdx.json
+          wait: false
+          minimum-quality: 100
+          quality-profile: tr_03183
 
       - name: Check the upload
         run: |
           set -x
           test "$STATUS" = 201
+          test "$POOR_OUTCOME" = failure
+          test "$POOR_STATUS" = 409
           # Versions of nanobom without the upload gate answer without an evaluation.
           if [ -n "$EVALUATION" ]; then
             test "$EVALUATION" = succeeded
@@ -142,6 +160,8 @@ jobs:
           fi
         env:
           STATUS: ${{ steps.upload.outputs.http-status }}
+          POOR_OUTCOME: ${{ steps.poor.outcome }}
+          POOR_STATUS: ${{ steps.poor.outputs.http-status }}
           EVALUATION: ${{ steps.upload.outputs.evaluation-status }}
           HIGH: ${{ steps.upload.outputs.high }}
 
