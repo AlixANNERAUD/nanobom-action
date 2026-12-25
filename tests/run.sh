@@ -55,7 +55,7 @@ check "it sends the token" test "$(last_request .authorization)" = "Bearer nanob
 check "it sends JSON" test "$(last_request .content_type)" = "application/json"
 check "it asks to wait" test "$(last_request .query.wait)" = "true"
 check "it sends the commit" test "$(last_request .query.source_commit)" = "abc123"
-check "it sends no empty parameter" test "$(last_request '.query | has("image_tag") or has("fail_on") or has("version") or has("latest")')" = "false"
+check "it sends no empty parameter" test "$(last_request '.query | has("image_tag") or has("fail_on") or has("version") or has("latest") or has("minimum_quality") or has("quality_profile")')" = "false"
 check "outputs the status" contains "$out" "http-status=201"
 check "outputs the evaluation" contains "$out" "evaluation-status=succeeded"
 check "outputs the counts" contains "$out" "medium=1"
@@ -110,6 +110,52 @@ check "it does not annotate below the threshold" lacks "$log" "GHSA-high in"
 
 run passing
 check "no license outputs without a policy" contains "$out" "forbidden-licenses="$'\n'
+
+run good NANOBOM_MINIMUM_QUALITY=80 NANOBOM_QUALITY_PROFILE=" TR-03183 "
+check "an SBOM above the minimum quality succeeds" test "$code" -eq 0
+check "it sends the minimum quality" test "$(last_request .query.minimum_quality)" = "80"
+check "it sends the profile normalized" test "$(last_request .query.quality_profile)" = "tr_03183"
+check "it still asks to wait" test "$(last_request .query.wait)" = "true"
+check "summarizes the quality" contains "$summary" "SBOM quality: **90** minimum_elements, **85** tr_03183."
+
+run poor NANOBOM_FAIL_ON=high NANOBOM_MINIMUM_QUALITY=80
+check "an SBOM below the minimum quality fails" test "$code" -ne 0
+check "it reports the scores of the server's error" contains "$log" "::error title=nanobom::the minimum_elements quality score is 50, below the minimum 80"
+check "the reason is the first annotation" test "$(grep --max-count=1 '^::error' <<< "$log")" = "::error title=nanobom::the minimum_elements quality score is 50, below the minimum 80"
+check "it annotates the missing check" contains "$log" "::error title=Missing in the SBOM: sbom_author::0 of 1"
+check "it annotates no check that is met" lacks "$log" "component_name"
+check "it annotates no check of another profile" lacks "$log" "component_hash_sha512"
+check "it annotates no finding below the threshold" lacks "$log" "GHSA-medium in"
+
+run poor NANOBOM_MINIMUM_QUALITY=80 NANOBOM_QUALITY_PROFILE=tr_03183
+check "it annotates the missing check of the profile given" contains "$log" "::error title=Missing in the SBOM: component_hash_sha512::12 of 42"
+check "it annotates no check of the default profile" lacks "$log" "sbom_author"
+
+run poor-late NANOBOM_FAIL_ON=high NANOBOM_MINIMUM_QUALITY=80
+check "it does not annotate the findings of an earlier run" lacks "$log" "GHSA-earlier in"
+
+run empty NANOBOM_MINIMUM_QUALITY=80
+check "an SBOM without components fails with the reason" contains "$log" "::error title=nanobom::the SBOM lists no component"
+check "it annotates the missing checks whatever the score" contains "$log" "Missing in the SBOM: sbom_author"
+
+run good-gated NANOBOM_FAIL_ON=high NANOBOM_MINIMUM_QUALITY=80
+check "a threshold crossed with enough quality annotates the finding" contains "$log" "GHSA-high in"
+check "it annotates no missing check" lacks "$log" "Missing in the SBOM"
+
+run plain NANOBOM_MINIMUM_QUALITY=80
+check "a server that does not check the quality fails the job" test "$code" -ne 0
+check "it explains the server's version" contains "$log" "does not check the quality"
+
+run incomplete NANOBOM_FAIL_ON=critical NANOBOM_MINIMUM_QUALITY=80
+check "a 503 keeps the server's reason" contains "$log" "::error title=nanobom::the evaluation did not complete"
+
+for value in 101 -1 60% 6.5; do
+  run passing NANOBOM_MINIMUM_QUALITY="$value"
+  check "the minimum quality $value fails" test "$code" -ne 0
+  check "it explains the minimum quality $value" contains "$log" "minimum-quality must be a whole number from 0 to 100"
+done
+run passing NANOBOM_QUALITY_PROFILE=tr_03183
+check "a profile without a minimum fails" contains "$log" "quality-profile needs minimum-quality"
 
 run incomplete NANOBOM_FAIL_ON=critical
 check "an incomplete evaluation fails" test "$code" -ne 0
